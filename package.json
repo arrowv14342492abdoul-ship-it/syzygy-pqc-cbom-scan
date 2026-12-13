@@ -1,0 +1,36 @@
+{
+  "name": "@syzygy-pqc/cbom-scan",
+  "version": "1.0.0",
+  "description": "Zero-dependency Post-Quantum Cryptography (PQC) CBOM scanner emitting CycloneDX 1.6 JSON with OpenSSL 3.5.10 FIPS-203/204/205 runtime audit and optional TLS 1.3 X25519MLKEM768 live probing.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "author": "Syzygy Holdings B.V. & Syzygy Defense, Inc.",
+  "bin": {
+    "syzygy-cbom-scan": "./bin/syzygy-cbom-scan.mjs"
+  },
+  "files": [
+    "bin/",
+    "action.yml",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "pqc",
+    "post-quantum",
+    "cbom",
+    "cyclonedx",
+    "ml-kem",
+    "ml-dsa",
+    "slh-dsa",
+    "cnsa-2.0",
+    "dora",
+    "nis2",
+    "openssl"
+  ],
+  "scripts": {
+    "test": "node bin/syzygy-cbom-scan.mjs --dir ../../src/server --out /tmp/cbom_test.json"
+  },
+  "dependencies": {}
+}

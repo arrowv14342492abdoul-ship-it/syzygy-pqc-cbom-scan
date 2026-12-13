@@ -1,0 +1,62 @@
+name: 'SYZYGY PQC CBOM Scanner (CycloneDX 1.6)'
+description: 'Zero-dependency Post-Quantum Cryptography CBOM scanner auditing OpenSSL FIPS-203/204/205 readiness, source crypto inventory, and optional TLS 1.3 X25519MLKEM768 endpoints.'
+author: 'Syzygy Holdings B.V. / Syzygy Defense, Inc.'
+branding:
+  icon: 'shield'
+  color: 'blue'
+
+inputs:
+  directory:
+    description: 'Repository directory to scan for cryptographic assets'
+    required: false
+    default: '.'
+  output:
+    description: 'Output path for CycloneDX 1.6 CBOM JSON'
+    required: false
+    default: 'cbom-cyclonedx-1.6.json'
+  tls-target:
+    description: 'Optional host:port to probe for TLS 1.3 X25519MLKEM768 hybrid KEM support'
+    required: false
+    default: ''
+  fail-on-quantum-vulnerable:
+    description: 'Fail workflow if Shor-vulnerable or broken algorithms are found (true/false)'
+    required: false
+    default: 'false'
+
+outputs:
+  cbom-path:
+    description: 'Path to generated CycloneDX 1.6 CBOM JSON'
+    value: ${{ steps.scan.outputs.cbom_path }}
+  quantum-readiness-score:
+    description: 'Computed Quantum Readiness Score (0-100)'
+    value: ${{ steps.scan.outputs.score }}
+  quantum-vulnerable-count:
+    description: 'Number of quantum-vulnerable algorithm families detected'
+    value: ${{ steps.scan.outputs.vulnerable_count }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run SYZYGY PQC CBOM Scanner
+      id: scan
+      shell: bash
+      env:
+        INPUT_DIR: ${{ inputs.directory }}
+        INPUT_OUT: ${{ inputs.output }}
+        INPUT_TLS: ${{ inputs.tls-target }}
+        INPUT_FAIL: ${{ inputs.fail-on-quantum-vulnerable }}
+      run: |
+        set -euo pipefail
+        ARGS=(--dir "$INPUT_DIR" --out "$INPUT_OUT")
+        if [ -n "$INPUT_TLS" ]; then
+          ARGS+=(--tls "$INPUT_TLS")
+        fi
+        if [ "$INPUT_FAIL" = "true" ]; then
+          ARGS+=(--fail-on-quantum-vulnerable)
+        fi
+        node "${{ github.action_path }}/bin/syzygy-cbom-scan.mjs" "${ARGS[@]}"
+        SCORE=$(node -e "const d=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log(d.syzygyAuditSummary.quantumReadinessScore);" "$INPUT_OUT")
+        VULN=$(node -e "const d=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log(d.syzygyAuditSummary.quantumVulnerableCount);" "$INPUT_OUT")
+        echo "cbom_path=$INPUT_OUT" >> "$GITHUB_OUTPUT"
+        echo "score=$SCORE" >> "$GITHUB_OUTPUT"
+        echo "vulnerable_count=$VULN" >> "$GITHUB_OUTPUT"
