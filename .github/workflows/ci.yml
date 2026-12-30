@@ -1,0 +1,61 @@
+name: CI & OIDC Provenance Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+    strategy:
+      matrix:
+        node-version: ['22', '24']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - name: Verify zero runtime dependencies
+        run: |
+          node -e "const p=require('./package.json'); if(Object.keys(p.dependencies||{}).length!==0){process.exit(1);} console.log('Zero-dep OK:', p.name, p.version);"
+      - name: Run unit & CycloneDX 1.6 / SARIF 2.1.0 tests
+        run: node --test
+      - name: Run CLI selftest & help verification
+        run: |
+          node bin/syzygy-cbom-scan.mjs --help
+          node bin/syzygy-cbom-scan.mjs selftest
+      - name: Dry-run npm pack
+        run: npm pack --dry-run
+
+  publish-oidc:
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      - name: Publish with npm OIDC provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "NPM_TOKEN not set; skipping publish step cleanly."
+            exit 0
+          fi
+          npm publish --access public --provenance
