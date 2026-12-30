@@ -1,6 +1,6 @@
-name: 'SYZYGY PQC CBOM Scanner (CycloneDX 1.6)'
-description: 'Zero-dependency Post-Quantum Cryptography CBOM scanner auditing OpenSSL FIPS-203/204/205 readiness, source crypto inventory, and optional TLS 1.3 X25519MLKEM768 endpoints.'
-author: 'Syzygy Holdings B.V. / Syzygy Defense, Inc.'
+name: 'SYZYGY PQC CBOM Scanner (CycloneDX 1.6 & SARIF 2.1.0)'
+description: 'Zero-dependency Post-Quantum Cryptography CBOM scanner emitting strict CycloneDX 1.6 and OASIS SARIF 2.1.0 with X.509 PEM inspection, OpenSSL 3.5+ runtime audit, and optional TLS 1.3 X25519MLKEM768 probing.'
+author: 'Syzygy Holdings B.V.'
 branding:
   icon: 'shield'
   color: 'blue'
@@ -10,22 +10,38 @@ inputs:
     description: 'Repository directory to scan for cryptographic assets'
     required: false
     default: '.'
+  format:
+    description: 'Output format: cyclonedx | sarif | summary'
+    required: false
+    default: 'cyclonedx'
   output:
-    description: 'Output path for CycloneDX 1.6 CBOM JSON'
+    description: 'Output path for CycloneDX 1.6 CBOM or SARIF 2.1.0 JSON'
     required: false
     default: 'cbom-cyclonedx-1.6.json'
+  ignore:
+    description: 'Comma-separated paths/globs to ignore'
+    required: false
+    default: ''
   tls-target:
     description: 'Optional host:port to probe for TLS 1.3 X25519MLKEM768 hybrid KEM support'
     required: false
     default: ''
   fail-on-quantum-vulnerable:
-    description: 'Fail workflow if Shor-vulnerable or broken algorithms are found (true/false)'
+    description: 'Fail workflow (exit 2) if Shor-vulnerable or broken algorithms are found (true/false)'
+    required: false
+    default: 'false'
+  license:
+    description: 'Optional base64 or path to offline ML-DSA-87 .syzygy-lic.json Pro/Trial license'
+    required: false
+    default: ''
+  quiet:
+    description: 'Suppress non-essential stderr upgrade footer (true/false)'
     required: false
     default: 'false'
 
 outputs:
   cbom-path:
-    description: 'Path to generated CycloneDX 1.6 CBOM JSON'
+    description: 'Path to generated CycloneDX 1.6 or SARIF 2.1.0 JSON'
     value: ${{ steps.scan.outputs.cbom_path }}
   quantum-readiness-score:
     description: 'Computed Quantum Readiness Score (0-100)'
@@ -33,45 +49,57 @@ outputs:
   quantum-vulnerable-count:
     description: 'Number of quantum-vulnerable algorithm families detected'
     value: ${{ steps.scan.outputs.vulnerable_count }}
+  exit-code:
+    description: 'Exit code from syzygy-cbom-scan (0=pass, 2=quantum-vulnerable findings)'
+    value: ${{ steps.scan.outputs.exit_code }}
 
 runs:
   using: 'composite'
   steps:
-    - name: Run SYZYGY PQC CBOM Scanner
+    - name: Run SYZYGY PQC CBOM Scanner v1.1.0
       id: scan
       shell: bash
       env:
+        FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
         INPUT_DIR: ${{ inputs.directory }}
+        INPUT_FORMAT: ${{ inputs.format }}
         INPUT_OUT: ${{ inputs.output }}
+        INPUT_IGNORE: ${{ inputs.ignore }}
         INPUT_TLS: ${{ inputs.tls-target }}
         INPUT_FAIL: ${{ inputs.fail-on-quantum-vulnerable }}
+        SYZYGY_LICENSE: ${{ inputs.license }}
+        SYZYGY_QUIET: ${{ inputs.quiet == 'true' && '1' || '0' }}
       run: |
         set -euo pipefail
-        ARGS=(--dir "$INPUT_DIR" --out "$INPUT_OUT")
+        SUMMARY_TMP="$(mktemp)"
+        ARGS=(--dir "$INPUT_DIR" --format "$INPUT_FORMAT" --out "$INPUT_OUT" --summary-out "$SUMMARY_TMP")
+        if [ -n "$INPUT_IGNORE" ]; then
+          ARGS+=(--ignore "$INPUT_IGNORE")
+        fi
         if [ -n "$INPUT_TLS" ]; then
           ARGS+=(--tls "$INPUT_TLS")
         fi
         if [ "$INPUT_FAIL" = "true" ]; then
           ARGS+=(--fail-on-quantum-vulnerable)
         fi
-        node "${{ github.action_path }}/bin/syzygy-cbom-scan.mjs" "${ARGS[@]}"
-        SCORE=$(node -e "const d=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log(d.syzygyAuditSummary.quantumReadinessScore);" "$INPUT_OUT")
-        VULN=$(node -e "const d=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log(d.syzygyAuditSummary.quantumVulnerableCount);" "$INPUT_OUT")
+        STATUS=0
+        node "${{ github.action_path }}/bin/syzygy-cbom-scan.mjs" "${ARGS[@]}" || STATUS=$?
+        SCORE=$(node -e "const d=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log(d.quantumReadinessScore ?? 0);" "$SUMMARY_TMP" 2>/dev/null || echo "0")
+        VULN=$(node -e "const d=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log(d.quantumVulnerableCount ?? 0);" "$SUMMARY_TMP" 2>/dev/null || echo "0")
+        rm -f "$SUMMARY_TMP"
         echo "cbom_path=$INPUT_OUT" >> "$GITHUB_OUTPUT"
         echo "score=$SCORE" >> "$GITHUB_OUTPUT"
         echo "vulnerable_count=$VULN" >> "$GITHUB_OUTPUT"
-
-    - name: Write SYZYGY Compliance Summary
-      if: always()
-      shell: bash
-      run: |
-        # SYZYGY_W87_STEP_SUMMARY
+        echo "exit_code=$STATUS" >> "$GITHUB_OUTPUT"
         if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
           {
-            echo "### SYZYGY Compliance Check — `@syzygy-pqc/cbom-scan@1.0.0`"
+            echo "### SYZYGY PQC CBOM Check — \`@syzygy-pqc/cbom-scan@1.1.0\`"
             echo ""
-            echo "| Package | License | Pro / Enterprise Suite | Live Portal |"
-            echo "| :--- | :---: | :--- | :--- |"
-            echo "| `@syzygy-pqc/cbom-scan` | Apache-2.0 | Crypto v2 + CBOM Enterprise | [syzygy-pqc.eu](https://syzygy-pqc.eu/?dealroom=commercial&pkg=cbom-scan&cliff=cnsa2-cra-nis2-jan1&sku=syz-pqc-radar-mtc-starter-mo) |"
+            echo "| Package | Format | Quantum Score | Vulnerable Families | Exit |"
+            echo "| :--- | :---: | :---: | :---: | :---: |"
+            echo "| \`@syzygy-pqc/cbom-scan\` | $INPUT_FORMAT | **$SCORE / 100** | $VULN | $STATUS |"
+            echo ""
+            echo "> Continuous CI/CD CBOM fleets, 14-day ML-DSA-87 Pro trials & \`x402\` APIs: https://syzygy-pqc.eu/?dealroom=commercial&pkg=cbom-scan&cliff=cnsa2-cra-nis2-jan1&sku=syz-pqc-radar-mtc-starter-mo"
           } >> "$GITHUB_STEP_SUMMARY"
         fi
+        exit "$STATUS"
