@@ -11,7 +11,9 @@
   "files": [
     "bin/",
     "action.yml",
-    "README.md"
+    "README.md",
+    "LICENSE",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=20.0.0"
@@ -30,7 +32,19 @@
     "openssl"
   ],
   "scripts": {
-    "test": "node bin/syzygy-cbom-scan.mjs --dir ../../src/server --out /tmp/cbom_test.json"
+    "test": "node bin/syzygy-cbom-scan.mjs --dir ./bin --out /tmp/cbom_test.json",
+    "selftest": "node bin/syzygy-cbom-scan.mjs --dir ./bin --out /tmp/cbom_selftest.json"
   },
-  "dependencies": {}
+  "dependencies": {},
+  "homepage": "https://syzygy-pqc.eu/?dealroom=commercial&pkg=cbom-scan",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/arrowv14342492abdoul-ship-it/syzygy-pqc-cbom-scan.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "bugs": {
+    "url": "https://github.com/arrowv14342492abdoul-ship-it/syzygy-pqc-cbom-scan/issues"
+  }
 }
